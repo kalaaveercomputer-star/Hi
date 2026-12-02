@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="mr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101827"><meta name="description" content="KalaaVeer CoinDCX BB Blast 5M Futures Scanner">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg">
+<title>KalaaVeer BB Blast Scanner</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#141f32;--line:#29384f;--txt:#eef4ff;--muted:#9fb0c9;--green:#29c77a;--yellow:#f5c542;--red:#ff5964}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#0b1220,#101b2d);color:var(--txt);font:16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px;max-width:850px;margin:auto}
+header{text-align:center;padding:12px 0 18px}h1{font-size:clamp(23px,5vw,32px);margin:0 0 8px}header p{color:var(--muted);margin:4px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px;margin:12px 0}
+button{border:0;border-radius:12px;padding:14px 18px;font-weight:800;font-size:16px;cursor:pointer}
+#scan{background:var(--green);color:#062213;width:100%;font-size:18px}button:disabled{opacity:.55}
+.status{color:var(--muted);line-height:1.5;overflow-wrap:anywhere}.summary{display:flex;gap:8px;flex-wrap:wrap}.pill{border-radius:99px;padding:7px 12px;font-weight:700;font-size:13px}.y{background:#493d14;color:#ffe58a}.g{background:#123d2b;color:#8df0bc}.r{background:#4a1c26;color:#ffabb3}
+.result{border:1px solid var(--line);border-radius:12px;padding:12px;margin:9px 0;background:#0d1727}.result strong{font-size:17px}.row{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.small{font-size:13px;color:var(--muted);margin-top:6px}.notice{font-size:13px;color:var(--muted);line-height:1.5}footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
+</style>
+</head>
+<body>
+<header><h1>⚡ KalaaVeer BB Blast</h1><p>CoinDCX USDT Futures · 5 Minute Scanner</p><p>BB(20,2) + Volume Spike</p></header>
+<section class="panel">
+<div class="summary"><span class="pill y">🟡 &gt;10x</span><span class="pill g">🟢 &gt;30x</span><span class="pill r">🔴 &gt;50x</span></div>
+<p class="notice">फक्त बंद झालेल्या 5 मिनिटांच्या कँडलवर सिग्नल तपासला जातो. हा scanner trade/order execute करत नाही.</p>
+<button id="scan">SCAN NOW</button>
+<p id="status" class="status" role="status">स्कॅन सुरू करण्यासाठी SCAN NOW दाबा.</p>
+</section>
+<section class="panel"><div class="row"><h2 style="margin:0">Scan Results</h2><span id="counts" class="status">0 matches</span></div><div id="results"><p class="status">अजून स्कॅन केलेले नाही.</p></div></section>
+<section class="panel"><h3>Home Screen वर ठेवा</h3><p class="notice">Chrome menu (⋮) → <b>Add to Home screen</b> किंवा <b>Install app</b>. GitHub Pages वर प्रकाशित केल्यानंतर ही सुविधा वापरता येईल.</p></section>
+<footer>KalaaVeer · Public market data only · No API key required</footer>
+<script>
+const ACTIVE="https://api.coindcx.com/exchange/v1/derivatives/futures/data/active_instruments?margin_currency_short_name[]=USDT";
+const CANDLE="https://public.coindcx.com/market_data/candlesticks";
+const $=id=>document.getElementById(id);
+let busy=false;
+function sma(a,n){if(a.length<n)return null;return a.slice(-n).reduce((s,v)=>s+v,0)/n}
+function sd(a,n){if(a.length<n)return null;const x=a.slice(-n),m=x.reduce((s,v)=>s+v,0)/n;return Math.sqrt(x.reduce((s,v)=>s+(v-m)**2,0)/n)}
+function normalize(raw){if(raw&&raw.data)raw=raw.data;if(!Array.isArray(raw))return[];let map=new Map();for(const c of raw){let t=Number(c.time??c.open_time??c.t);if(t>1e10)t/=1000;let row={time:t,open:+c.open,high:+c.high,low:+c.low,close:+c.close,volume:+c.volume};if(Number.isFinite(t)&&Object.values(row).every(Number.isFinite))map.set(t,row)}return [...map.values()].sort((a,b)=>a.time-b.time)}
+async function fetchCandles(pair,from,to){const u=new URL(CANDLE);u.search=new URLSearchParams({pair,from:String(from),to:String(to),resolution:"5",pcode:"f"});const res=await fetch(u);if(!res.ok)throw Error("HTTP "+res.status);return normalize(await res.json())}
+async function analyze(pair,now){const candles=await fetchCandles(pair,now-36*3600,now);const closed=candles.filter(c=>c.time+300<=now);if(closed.length<22)return null;
+const closes=closed.map(c=>c.close),vols=closed.map(c=>c.volume),cur=closed.at(-1),prev=closed.at(-2);
+const bn=sma(closes,20),dn=sd(closes,20),bp=sma(closes.slice(0,-1),20),dp=sd(closes.slice(0,-1),20);
+const up=bn+2*dn,lo=bn-2*dn,upp=bp+2*dp,lop=bp-2*dp;
+const bull=cur.close>up&&prev.close<=upp,bear=cur.close<lo&&prev.close>=lop;if(!bull&&!bear)return null;
+const avg=vols.slice(-21,-1).reduce((s,v)=>s+v,0)/20;if(avg<=0)return null;const ratio=cur.volume/avg;
+const color=ratio>50?"RED":ratio>30?"GREEN":ratio>10?"YELLOW":null;if(!color)return null;
+return {coin:pair.replace(/^B-/,"").replace(/_USDT$/,""),pair,dir:bull?"BULLISH":"BEARISH",color,ratio,close:cur.close,volume:cur.volume,avg,time:cur.time};
+}
+function fmt(n){return Number(n).toLocaleString("en-US",{maximumFractionDigits:10})}
+async function run(){if(busy)return;busy=true;$("scan").disabled=true;$("results").innerHTML="";$("counts").textContent="Scanning…";let errors=0,checked=0,matches=[];try{
+$("status").textContent="CoinDCX active USDT Futures instruments लोड होत आहेत…";
+const r=await fetch(ACTIVE);if(!r.ok)throw Error("Active instruments HTTP "+r.status);let pairs=await r.json();pairs=pairs.filter(x=>typeof x==="string"&&x.endsWith("_USDT"));$("status").textContent=`एकूण ${pairs.length} instruments. 5M कँडल तपासत आहे…`;
+let index=0;const workers=Array.from({length:6},async()=>{while(index<pairs.length){const p=pairs[index++];try{const x=await analyze(p,Math.floor(Date.now()/1000));checked++;if(x)matches.push(x)}catch(e){errors++;checked++}if(checked%15===0)$("status").textContent=`प्रगती: ${checked}/${pairs.length} · सिग्नल ${matches.length} · API errors ${errors}`}});
+await Promise.all(workers);
+const rank={YELLOW:0,GREEN:1,RED:2};matches.sort((a,b)=>rank[a.color]-rank[b.color]||a.coin.localeCompare(b.coin));
+$("counts").textContent=`${matches.length} matches`;if(!matches.length)$("results").innerHTML='<p class="status">या स्कॅनमध्ये matching coin आढळला नाही. CORS/API error असल्यास status तपासा.</p>';
+for(const x of matches){const div=document.createElement("article");div.className="result";const c=x.color==="RED"?"r":x.color==="GREEN"?"g":"y";div.innerHTML=`<div class="row"><strong>${x.coin}</strong><span class="pill ${c}">${x.color} ${x.ratio.toFixed(2)}x</span></div><div>${x.dir} · Close: ${fmt(x.close)}</div><div class="small">Volume: ${fmt(x.volume)} · Prev 20 avg: ${fmt(x.avg)} · ${new Date(x.time*1000).toISOString().slice(0,16).replace("T"," ")} UTC</div>`;$("results").appendChild(div)}
+$("status").textContent=`Scan complete · ${checked} instruments · ${matches.length} matches · API errors ${errors}`;
+}catch(e){$("status").textContent="Scan error: "+e.message+" | Browser/CoinDCX CORS block असल्यास API proxy आवश्यक असू शकतो."}
+finally{busy=false;$("scan").disabled=false}}
+$("scan").addEventListener("click",run);
+if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+</script>
+</body></html>
